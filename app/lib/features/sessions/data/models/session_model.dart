@@ -1,6 +1,7 @@
 class SessionModel {
   final String id;
   final String braceletId;
+  final String ownerName;
   final String sessionType;
   final String? checkoutDate;
   final String checkinDate;
@@ -11,6 +12,7 @@ class SessionModel {
   SessionModel({
     required this.id,
     required this.braceletId,
+    required this.ownerName,
     required this.sessionType,
     this.checkoutDate,
     required this.checkinDate,
@@ -23,6 +25,7 @@ class SessionModel {
     return SessionModel(
       id: json['id'] ?? '',
       braceletId: json['braceletId'] ?? '',
+      ownerName: json['ownerName'] ?? '',
       sessionType: json['sessionType'] ?? 'NORMAL',
       checkoutDate: json['checkoutDate'],
       checkinDate: json['checkinDate'] ?? '',
@@ -36,6 +39,7 @@ class SessionModel {
     return {
       'id': id,
       'braceletId': braceletId,
+      'ownerName': ownerName,
       'sessionType': sessionType,
       'checkoutDate': checkoutDate,
       'checkinDate': checkinDate,

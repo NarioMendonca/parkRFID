@@ -21,6 +21,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
   final _cpfController = TextEditingController();
   final _phoneController = TextEditingController();
   final _manualTagController = TextEditingController();
+  final _ownerNameController = TextEditingController();
   final _focusNodeManual = FocusNode();
 
   final List<Map<String, String>> _bands = [];
@@ -45,6 +46,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
     _cpfController.dispose();
     _phoneController.dispose();
     _manualTagController.dispose();
+    _ownerNameController.dispose();
     _focusNodeManual.dispose();
     super.dispose();
   }
@@ -84,6 +86,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
       _cpfController.clear();
       _phoneController.clear();
       _manualTagController.clear();
+      _ownerNameController.clear();
       _bands.clear();
       _currentUid = null;
       _finishedAt = null;
@@ -172,6 +175,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
         'responsibleCpf': cleanCpf,
         'responsiblePhoneNumber': cleanPhone,
         'groupFirstSession': {
+          'ownerName': leader['ownerName'],
           'braceletId': leader['uid'],
           'sessionType': 'NORMAL',
         },
@@ -191,6 +195,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
       for (final b in _bands) {
         if (identical(b, leader)) continue;
         await _dio.post('/sessions/checkin', data: {
+          'ownerName': b['ownerName'],
           'braceletId': b['uid'],
           'sessionGroupId': groupId,
           'sessionType': b['type'] == 'kid' ? 'KID' : 'NORMAL',
@@ -722,7 +727,18 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
           Text('Tipo de pulseira', style: AppTheme.display(size: 34)),
           const SizedBox(height: 8),
           Text('Tag lida: ${_currentUid ?? ""}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 36),
+          const SizedBox(height: 28),
+          TextField(
+            controller: _ownerNameController,
+            textCapitalization: TextCapitalization.words,
+            style: const TextStyle(fontSize: 18),
+            decoration: const InputDecoration(
+              hintText: 'Nome de quem vai usar a pulseira',
+              prefixIcon: Icon(Icons.person_outline),
+              contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            ),
+          ),
+          const SizedBox(height: 28),
           Row(
             children: [
               Expanded(
@@ -794,17 +810,23 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
                   height: 60,
                   child: ElevatedButton(
                     onPressed: () {
-                      if (_currentUid != null) {
-                        setState(() {
-                          _bands.add({
-                            'uid': _currentUid!,
-                            'type': _selectedType,
-                            'at': DateTime.now().toIso8601String(),
-                          });
-                          _currentUid = null;
-                          _step = 2;
-                        });
+                      if (_currentUid == null) return;
+                      final ownerName = _ownerNameController.text.trim();
+                      if (ownerName.isEmpty) {
+                        _showError('Informe o nome de quem vai usar a pulseira.');
+                        return;
                       }
+                      setState(() {
+                        _bands.add({
+                          'uid': _currentUid!,
+                          'type': _selectedType,
+                          'ownerName': ownerName,
+                          'at': DateTime.now().toIso8601String(),
+                        });
+                        _currentUid = null;
+                        _ownerNameController.clear();
+                        _step = 2;
+                      });
                     },
                     child: const Text('Vincular ao grupo', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                   ),

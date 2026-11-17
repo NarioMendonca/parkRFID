@@ -9,7 +9,7 @@
         BaseOptions(
           baseUrl: const String.fromEnvironment(
             'API_URL',
-            defaultValue: 'http://192.168.1.7:3333',
+            defaultValue: 'http://10.0.0.3:3333',
           ),
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 10),

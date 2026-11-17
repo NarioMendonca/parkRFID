@@ -16,12 +16,16 @@ class CheckinBraceletModel {
   final String braceletId;
   final SessionType type;
 
+  /// Nome de quem vai usar a pulseira (`ownerName` da sessão na API).
+  final String ownerName;
+
   /// A primeira pulseira do grupo é a do líder (responsável).
   final bool isLeader;
 
   const CheckinBraceletModel({
     required this.braceletId,
     required this.type,
+    required this.ownerName,
     this.isLeader = false,
   });
 
@@ -29,6 +33,7 @@ class CheckinBraceletModel {
     return CheckinBraceletModel(
       braceletId: braceletId,
       type: type ?? this.type,
+      ownerName: ownerName,
       isLeader: isLeader ?? this.isLeader,
     );
   }

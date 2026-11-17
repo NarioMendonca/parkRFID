@@ -17,6 +17,7 @@ class SessionsRepository {
     required String responsibleCpf,
     required String responsiblePhoneNumber,
     required String responsibleBraceletId,
+    required String responsibleOwnerName,
   }) async {
     try {
       final response = await _dio.post(
@@ -25,6 +26,7 @@ class SessionsRepository {
           'responsibleCpf': responsibleCpf,
           'responsiblePhoneNumber': responsiblePhoneNumber,
           'groupFirstSession': {
+            'ownerName': responsibleOwnerName,
             'braceletId': responsibleBraceletId,
             'sessionType': 'NORMAL',
           },
@@ -43,6 +45,7 @@ class SessionsRepository {
 
   Future<SessionModel> checkinBracelet({
     required String braceletId,
+    required String ownerName,
     required String sessionGroupId,
     String sessionType = 'NORMAL',
   }) async {
@@ -50,6 +53,7 @@ class SessionsRepository {
       final response = await _dio.post(
         '/sessions/checkin',
         data: {
+          'ownerName': ownerName,
           'braceletId': braceletId,
           'sessionGroupId': sessionGroupId,
           'sessionType': sessionType,

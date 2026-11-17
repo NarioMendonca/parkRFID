@@ -49,6 +49,7 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
 
   final _cpfController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _nomeController = TextEditingController();
 
 
   late final AnimationController _fadeController = AnimationController(
@@ -79,6 +80,7 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
     _fadeController.dispose();
     _cpfController.dispose();
     _phoneController.dispose();
+    _nomeController.dispose();
     super.dispose();
   }
 
@@ -108,6 +110,7 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
     HapticFeedback.mediumImpact();
     _cpfController.clear();
     _phoneController.clear();
+    _nomeController.clear();
     _controller.reset();
   }
 
@@ -116,6 +119,7 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
     _animarTroca = false;
     _cpfController.clear();
     _phoneController.clear();
+    _nomeController.clear();
     _controller.reset();
     _animarTroca = true;
   }
@@ -133,6 +137,15 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
   }
 
   void _iniciarLeitura() => _controller.startNfc(onError: _mostrarErro);
+
+  void _adicionarPulseira() {
+    final erro = _controller.addScannedToGroup(_nomeController.text);
+    if (erro != null) {
+      _mostrarErro(erro);
+      return;
+    }
+    _nomeController.clear();
+  }
 
   void _voltarParaFormulario() {
     _controller.stopNfc();
@@ -231,10 +244,11 @@ class _TelaCheckinContentState extends State<_TelaCheckinContent>
       case CheckinStep.tipoPulseira:
         return TelaCheckinTipoPulseira(
           braceletId: c.scannedUid ?? '',
+          nomeController: _nomeController,
           tipoSelecionado: c.selectedType,
           onSelecionarTipo: c.selectType,
           onVoltar: _iniciarLeitura,
-          onAdicionar: c.addScannedToGroup,
+          onAdicionar: _adicionarPulseira,
         );
       case CheckinStep.grupo:
         return TelaCheckinGrupo(

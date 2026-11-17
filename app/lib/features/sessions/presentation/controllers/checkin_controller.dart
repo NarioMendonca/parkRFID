@@ -144,19 +144,24 @@ class CheckinController extends ChangeNotifier {
     _notify();
   }
 
-  void addScannedToGroup() {
+  /// Retorna uma mensagem de erro quando o nome não foi informado.
+  String? addScannedToGroup(String ownerName) {
     final uid = _scannedUid;
-    if (uid == null) return;
+    if (uid == null) return null;
+    final name = ownerName.trim();
+    if (name.isEmpty) return 'Informe o nome de quem vai usar a pulseira.';
     // O responsável é a primeira pulseira adulta: a API não aceita KID como
     // sessão do responsável.
     _bracelets.add(CheckinBraceletModel(
       braceletId: uid,
       type: _selectedType,
+      ownerName: name,
       isLeader: !_selectedType.isKid && !_bracelets.any((b) => b.isLeader),
     ));
     _scannedUid = null;
     _step = CheckinStep.grupo;
     _notify();
+    return null;
   }
 
 
@@ -190,6 +195,7 @@ class CheckinController extends ChangeNotifier {
         responsibleCpf: _digits(_responsibleCpf),
         responsiblePhoneNumber: _digits(_responsiblePhone),
         responsibleBraceletId: leader.braceletId,
+        responsibleOwnerName: leader.ownerName,
       );
       if (group.id.isEmpty) {
         throw Exception('Não foi possível obter o ID do grupo criado.');
@@ -199,6 +205,7 @@ class CheckinController extends ChangeNotifier {
         if (identical(bracelet, leader)) continue;
         await _repository.checkinBracelet(
           braceletId: bracelet.braceletId,
+          ownerName: bracelet.ownerName,
           sessionGroupId: group.id,
           sessionType: bracelet.type.apiValue,
         );

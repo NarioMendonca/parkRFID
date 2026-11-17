@@ -11,6 +11,7 @@ class TelaCheckinTipoPulseira extends StatelessWidget {
   const TelaCheckinTipoPulseira({
     super.key,
     required this.braceletId,
+    required this.nomeController,
     required this.tipoSelecionado,
     required this.onSelecionarTipo,
     required this.onVoltar,
@@ -18,6 +19,7 @@ class TelaCheckinTipoPulseira extends StatelessWidget {
   });
 
   final String braceletId;
+  final TextEditingController nomeController;
   final SessionType tipoSelecionado;
   final ValueChanged<SessionType> onSelecionarTipo;
   final VoidCallback onVoltar;
@@ -26,7 +28,7 @@ class TelaCheckinTipoPulseira extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       backgroundColor: AppTheme.background,
       body: Column(
         children: [
@@ -70,6 +72,19 @@ class TelaCheckinTipoPulseira extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const SectionLabel('Nome de quem vai usar a pulseira'),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nomeController,
+                  textCapitalization: TextCapitalization.words,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+                  decoration: const InputDecoration(
+                    hintText: 'Nome completo',
+                    prefixIcon: Icon(Icons.person_outline),
+                    contentPadding: EdgeInsets.symmetric(vertical: 18, horizontal: 16),
                   ),
                 ),
                 const SizedBox(height: 28),
