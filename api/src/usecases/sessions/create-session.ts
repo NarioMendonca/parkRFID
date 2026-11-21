@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/prisma.js";
 import { NotFoundError } from "@/errors/NotFoundError.js";
 import { SessionDTO } from "@/model/dtos/session-dto.js";
 import { PrismaBraceletsRepository } from "@/repositories/prisma-bracelets-repository.js";
@@ -11,42 +12,46 @@ export type CreateSessionInput = {
 };
 
 export class CreateSessionUseCase {
-	private prismaSessionsRepository = new PrismaSessionsRepository();
-	private prismaBraceletsRepository = new PrismaBraceletsRepository();
-
 	async handle({
 		ownerName,
 		braceletId,
 		sessionGroupId,
 		sessionType,
 	}: CreateSessionInput): Promise<SessionDTO> {
-		const bracelet =
-			await this.prismaBraceletsRepository.findByUidRfid(braceletId);
-		if (!bracelet) {
-			throw new NotFoundError("Pulseira não cadastrada");
-		}
+		return prisma.$transaction(async (tx) => {
+			const bracelets = new PrismaBraceletsRepository(tx);
+			const sessions = new PrismaSessionsRepository(tx);
+			const bracelet = await bracelets.findByUidRfid(braceletId);
+			if (!bracelet) {
+				throw new NotFoundError("Pulseira não cadastrada");
+			}
 
-		const sessionGroup =
-			await this.prismaSessionsRepository.findActiveSessionGroupById(sessionGroupId);
-		if (!sessionGroup) {
-			throw new NotFoundError(
-				"Grupo de sessões não encontrado ou já encerrado",
+			const sessionGroup =
+				await sessions.findActiveSessionGroupById(sessionGroupId);
+			if (!sessionGroup) {
+				throw new NotFoundError(
+					"Grupo de sessões não encontrado ou já encerrado",
+				);
+			}
+
+			const session = bracelet.checkin(
+				ownerName,
+				sessionGroup,
+				sessionType ?? "NORMAL",
 			);
-		}
 
-		const session = bracelet.checkin(ownerName, sessionGroup, sessionType ?? "NORMAL");
-
-		await this.prismaSessionsRepository.createSession(session);
-		return {
-			id: session.id,
-			ownerName: ownerName,
-			braceletId: session.braceletId,
-			checkinDate: session.checkinDate,
-			checkoutDate: session.checkoutDate,
-			sessionType: session.sessionType,
-			status: session.status,
-			total: session.total,
-			sessionGroupId: session.group.id
-		};
+			await sessions.createSession(session);
+			return {
+				id: session.id,
+				ownerName: ownerName,
+				braceletId: session.braceletId,
+				checkinDate: session.checkinDate,
+				checkoutDate: session.checkoutDate,
+				sessionType: session.sessionType,
+				status: session.status,
+				total: session.total,
+				sessionGroupId: session.group.id,
+			};
+		});
 	}
 }

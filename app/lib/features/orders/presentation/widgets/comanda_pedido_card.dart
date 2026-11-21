@@ -17,6 +17,7 @@ class ComandaPedidoCard extends StatelessWidget {
     final mesa = pedido.tableNumber;
     final titulo = [
       'Pedido $numero',
+      if (pedido.ownerName.isNotEmpty) 'por ${pedido.ownerName}',
       if (hora.isNotEmpty) hora,
       if (mesa != null && mesa.isNotEmpty) 'Mesa ${mesa.padLeft(2, '0')}',
     ].join(' · ');
@@ -44,6 +45,8 @@ class ComandaPedidoCard extends StatelessWidget {
               ),
             ],
           ),
+          if (pedido.shared)
+            Text('Parcela desta sessão · ${formatarMoeda(pedido.chargedAmount)}'),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10),
             child: Divider(height: 1),

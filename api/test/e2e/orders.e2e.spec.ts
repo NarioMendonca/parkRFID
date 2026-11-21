@@ -225,7 +225,7 @@ describe("POST /orders", () => {
 		expect("26").toBe(sessionGroup.balance.toString());
 	});
 
-	it("Ensure session balance if different of session group balance", async () => {
+	it("cobra na sessão o pedido individual e a sua parcela do pedido de grupo", async () => {
 		await checkin(app);
 		const pipoca = await createMenuItem(app, {
 			name: "Pipoca",
@@ -262,7 +262,7 @@ describe("POST /orders", () => {
 			},
 		});
 
-		expect("15.5").toBe(session.total.toString())
+		expect(session.total.toString()).toBe("41.5")
 		expect("26").toBe(sessionGroup.balance.toString());
 	})
 });

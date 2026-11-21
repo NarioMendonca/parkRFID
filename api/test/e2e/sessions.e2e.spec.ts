@@ -408,6 +408,10 @@ describe("GET /sessions/:sessionId/history", () => {
 				type: "ORDER",
 				date: expect.any(String),
 				orderId: expect.any(String),
+				sessionId,
+				ownerName: "José Rogerio da Silva",
+				createdFor: "SESSION",
+				chargedAmount: "21.00",
 				tableNumber: null,
 				total: "21.00",
 				items: [

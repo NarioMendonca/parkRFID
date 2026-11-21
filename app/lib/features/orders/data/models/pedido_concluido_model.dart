@@ -1,5 +1,4 @@
 // Resumo do pedido enviado, mostrado na tela de conclusão.
-// (A rota POST /orders só devolve { message }, então guardamos o que foi enviado.)
 
 class PedidoConcluidoItem {
   final String name;
@@ -13,12 +12,14 @@ class PedidoConcluidoItem {
 
 class PedidoConcluidoModel {
   final String braceletId;
+  final String ownerName;
   final String? mesa;
   final List<PedidoConcluidoItem> itens;
   final DateTime criadoEm;
 
   const PedidoConcluidoModel({
     required this.braceletId,
+    required this.ownerName,
     required this.mesa,
     required this.itens,
     required this.criadoEm,

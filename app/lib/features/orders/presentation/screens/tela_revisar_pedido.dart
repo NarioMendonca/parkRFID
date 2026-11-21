@@ -18,12 +18,14 @@ class TelaRevisarPedido extends StatefulWidget {
 
 class _TelaRevisarPedidoState extends State<TelaRevisarPedido> {
   bool _enviando = false;
+  bool _dividirComGrupo = false;
 
   Future<void> _enviarPedido(PedidoProvider provider) async {
     setState(() => _enviando = true);
 
     try {
       final payload = {
+        "createdFor": _dividirComGrupo ? "SESSION_GROUP" : "SESSION",
         "braceletId": provider.braceletId ?? "",
         if (FeatureFlags.mesaEImpressao && provider.mesa != null)
           "tableNumber": provider.mesa,
@@ -41,6 +43,7 @@ class _TelaRevisarPedidoState extends State<TelaRevisarPedido> {
         // Guarda o que foi enviado antes de limpar o carrinho.
         final concluido = PedidoConcluidoModel(
           braceletId: provider.braceletId ?? '',
+          ownerName: response.data['ownerName'] ?? '',
           mesa: FeatureFlags.mesaEImpressao ? provider.mesa : null,
           criadoEm: DateTime.now(),
           itens: provider.itensCarrinho
@@ -103,6 +106,11 @@ class _TelaRevisarPedidoState extends State<TelaRevisarPedido> {
                 padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
                 children: [
                   _buildPulseiraCard(provider),
+                  SwitchListTile(
+                    title: const Text('Dividir pedido entre os adultos do grupo'),
+                    value: _dividirComGrupo,
+                    onChanged: _enviando ? null : (value) => setState(() => _dividirComGrupo = value),
+                  ),
                   if (FeatureFlags.mesaEImpressao) ...[
                     const SizedBox(height: 16),
                     _buildMesaCard(provider),

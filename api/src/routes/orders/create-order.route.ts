@@ -10,9 +10,11 @@ export async function createOrderRoute(app: FastifyInstance) {
 		.withTypeProvider<ZodTypeProvider>()
 		.post("/", { schema: CreateOrderSchema }, async (request, reply) => {
 			const params = request.body;
-			await createOrderUseCase.handle(params);
+			const { ownerName } = await createOrderUseCase.handle(params);
 
-			reply.status(200).send({ message: "Order succesfully created" });
+			reply
+				.status(200)
+				.send({ ownerName, message: "Order succesfully created" });
 			return;
 		});
 }

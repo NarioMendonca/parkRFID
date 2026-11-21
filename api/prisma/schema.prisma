@@ -58,6 +58,7 @@ model Sessions {
 
   order   Orders[]
   payment Payments[]
+  shares  OrderShares[]
 
   @@unique([braceletId], where: { status: "OPEN" })
 }
@@ -86,10 +87,25 @@ model Orders {
   createdFor     SessionType
   tableNumber    String?
 
-  session      Sessions?      @relation(fields: [sessionId], references: [id])
+  session      Sessions       @relation(fields: [sessionId], references: [id])
   sessionGroup SessionsGroup? @relation(fields: [sessionGroupId], references: [id])
   orderItem    OrderItems[]
   printJob     PrintJobs[]
+  shares       OrderShares[]
+}
+
+// Only shared orders have shares. The order's sessionId always identifies its author.
+model OrderShares {
+  orderId   String
+  sessionId String
+  amount    Decimal
+  paid      Boolean @default(false)
+
+  order   Orders   @relation(fields: [orderId], references: [id])
+  session Sessions @relation(fields: [sessionId], references: [id])
+
+  @@id([orderId, sessionId])
+  @@index([sessionId, paid])
 }
 
 enum PrintStatus {
@@ -129,6 +145,7 @@ model Payments {
   amount    Decimal
   createdAt DateTime    @default(now())
   sessionId String
+  method    String?
   paymentTo SessionType
 
   session Sessions @relation(fields: [sessionId], references: [id])

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../../core/api/api_client.dart';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/widgets/app_ui.dart';
 import '../../../data/models/checkout_models.dart';
@@ -17,16 +18,13 @@ import '../../controllers/checkout_controller.dart';
 /// 2. Ver a comanda do grupo ou de cada pulseira e escolher quais pagar.
 /// 3. Escolher a forma de pagamento e confirmar.
 /// 4. Recibo + liberar a saída das pulseiras quitadas.
-///
-/// Por enquanto usa [MockCheckoutRepository]. Para usar a API, troque por
-/// `ApiCheckoutRepository(ApiClient.dio)` quando o endpoint do grupo existir.
 class TelaCheckoutDesktop extends StatelessWidget {
   const TelaCheckoutDesktop({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => CheckoutController(MockCheckoutRepository()),
+      create: (_) => CheckoutController(CheckoutRepository(ApiClient.dio)),
       child: const _TelaCheckoutDesktopContent(),
     );
   }
@@ -98,7 +96,7 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
     HapticFeedback.lightImpact();
     _cashController.clear();
     final ok = await _controller.loadByBracelet(uid);
-    if (ok) _manualController.clear();
+    if (ok && mounted) _manualController.clear();
   }
 
   void _newCheckout() {
@@ -125,15 +123,16 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                 ? HeaderButton(
                     label: 'Novo checkout',
                     icon: Icons.restart_alt_rounded,
-                    onPressed: _newCheckout,
+                    onPressed: c.isLoading ? null : _newCheckout,
                   )
                 : null,
           ),
           Expanded(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
-              child: KeyedSubtree(
+              child: AbsorbPointer(
                 key: ValueKey(step),
+                absorbing: c.isLoading,
                 child: switch (step) {
                   1 => _buildStepRead(c),
                   2 => _buildStepComanda(c),
@@ -210,22 +209,7 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                     ),
                   ],
                 ],
-                const SizedBox(height: 24),
-                const Divider(),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const StatusPill(label: 'Dados simulados', icon: Icons.science_outlined, tone: AppTone.warning),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: c.isLoading
-                          ? null
-                          : () => _search(MockCheckoutRepository.testBraceletUids.first),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Usar pulseira de teste'),
-                    ),
-                  ],
-                ),
+
               ],
             ),
           ),
@@ -267,10 +251,10 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                               for (final b in group.bracelets)
                                 _BraceletComanda(
                                   bracelet: b,
-                                  selected: c.selected.contains(b.braceletId),
+                                  selected: c.selected.contains(b.sessionId),
                                   onToggle: () {
                                     HapticFeedback.selectionClick();
-                                    c.toggleBracelet(b.braceletId);
+                                    c.toggleBracelet(b.sessionId);
                                   },
                                 ),
                             ],
@@ -410,7 +394,7 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                         outlined: true,
                         tone: AppTone.neutral,
                         height: 52,
-                        onPressed: _newCheckout,
+                        onPressed: c.isLoading ? null : _newCheckout,
                       ),
                     ),
                   ],
@@ -643,20 +627,20 @@ class _BraceletComanda extends StatelessWidget {
           ),
           title: Row(
             children: [
-              Text(b.isKid ? 'Infantil' : 'Adulto', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              Flexible(child: Text(b.ownerName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
               if (b.isLeader) ...[
                 const SizedBox(width: 8),
                 const StatusPill(label: 'Líder', tone: AppTone.accent),
               ],
               const SizedBox(width: 8),
               StatusPill(
-                label: b.isSettled ? 'Pago' : 'Pendente',
+                label: b.exited ? 'Encerrada' : (b.isSettled ? 'Quitada' : 'Pendente'),
                 tone: b.isSettled ? AppTone.success : AppTone.warning,
               ),
             ],
           ),
           subtitle: Text(
-            '${b.braceletId} · entrada ${_hora(b.checkinDate)}',
+            '${b.isKid ? 'Infantil' : 'Adulto'} · ${b.braceletId} · entrada ${_hora(b.checkinDate)}',
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: AppTheme.textMuted),
           ),
           trailing: Column(
@@ -674,15 +658,16 @@ class _BraceletComanda extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8, bottom: 4),
                 child: Row(
                   children: [
-                    Text(
-                      'Pedido das ${_hora(o.date)}${o.tableNumber != null ? ' · mesa ${o.tableNumber}' : ''}',
+                    Expanded(child: Text(
+                      'Pedido de ${o.ownerName} às ${_hora(o.date)}${o.tableNumber != null ? ' · mesa ${o.tableNumber}' : ''}',
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.textSubtle),
-                    ),
-                    const Spacer(),
+                    )),
                     Text(_brl(o.total), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.textMuted)),
                   ],
                 ),
               ),
+              if (o.shared)
+                Align(alignment: Alignment.centerLeft, child: Text('Parcela de ${b.ownerName} · ${_brl(o.chargedTo(b.sessionId))}')),
               for (final it in o.items)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
@@ -745,20 +730,20 @@ class _PaymentPanel extends StatelessWidget {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                     controlAffinity: ListTileControlAffinity.leading,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    value: b.isSettled ? true : c.selected.contains(b.braceletId),
+                    value: b.isSettled ? true : c.selected.contains(b.sessionId),
                     onChanged: b.isSettled
                         ? null
                         : (_) {
                             HapticFeedback.selectionClick();
-                            c.toggleBracelet(b.braceletId);
+                            c.toggleBracelet(b.sessionId);
                           },
                     title: Text(
-                      '${b.isKid ? 'Infantil' : 'Adulto'}${b.isLeader ? ' · líder' : ''}',
+                      b.ownerName,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: Text(b.braceletId, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    subtitle: Text('${b.braceletId} · ${b.isKid ? 'Infantil' : 'Adulto'}${b.isLeader ? ' · líder' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
                     secondary: b.isSettled
-                        ? const StatusPill(label: 'Pago', tone: AppTone.success)
+                        ? StatusPill(label: b.exited ? 'Encerrada' : 'Quitada', tone: AppTone.success)
                         : Text(_brl(b.pending), style: const TextStyle(fontWeight: FontWeight.w800)),
                   ),
               ],
@@ -814,8 +799,7 @@ class _PaymentPanel extends StatelessWidget {
             decoration: BoxDecoration(color: AppTheme.accentSoft, borderRadius: BorderRadius.circular(18)),
             child: Row(
               children: [
-                const Text('Total a pagar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                const Spacer(),
+                const Expanded(child: Text('Total a pagar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
                 Text(_brl(c.selectedTotal), style: AppTheme.display(size: 28, color: AppTheme.textDark)),
               ],
             ),
@@ -825,6 +809,14 @@ class _PaymentPanel extends StatelessWidget {
             HintBanner(text: c.errorMessage!, icon: Icons.error_outline_rounded, tone: AppTone.danger),
           ],
           const SizedBox(height: 14),
+          if (c.exitReleased)
+            const StatusPill(label: 'Saída liberada para as pulseiras quitadas', tone: AppTone.success),
+          if (group.bracelets.any((b) => b.isSettled && !b.exited))
+            TextButton.icon(
+              onPressed: c.isLoading ? null : c.releaseExit,
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('Liberar saída das pulseiras quitadas'),
+            ),
           AppButton(
             label: c.selectedTotal > 0 ? 'Confirmar ${_brl(c.selectedTotal)}' : 'Nada a pagar',
             icon: Icons.check_circle_outline_rounded,

@@ -52,6 +52,9 @@ class ComandaPedidoModel {
   final String id;
   final DateTime? date;
   final double total;
+  final double chargedAmount;
+  final String ownerName;
+  final bool shared;
   final List<ComandaItemModel> items;
 
   /// Mesa informada no pedido (null quando foi feito sem mesa).
@@ -61,6 +64,9 @@ class ComandaPedidoModel {
     required this.id,
     required this.date,
     required this.total,
+    required this.chargedAmount,
+    required this.ownerName,
+    required this.shared,
     required this.items,
     this.tableNumber,
   });
@@ -73,11 +79,14 @@ class ComandaPedidoModel {
             .map((i) => ComandaItemModel.fromJson(Map<String, dynamic>.from(i)))
             .toList()
         : <ComandaItemModel>[];
-    final total = _toDouble(json['total']);
+    final total = json['total'] == null ? items.fold<double>(0, (s, i) => s + i.subtotal) : _toDouble(json['total']);
     return ComandaPedidoModel(
       id: json['orderId']?.toString() ?? '',
       date: _toDate(json['date']),
-      total: total > 0 ? total : items.fold<double>(0, (s, i) => s + i.subtotal),
+      total: total,
+      chargedAmount: json['chargedAmount'] == null ? total : _toDouble(json['chargedAmount']),
+      ownerName: json['ownerName'] ?? '',
+      shared: json['createdFor'] == 'SESSION_GROUP',
       items: items,
       tableNumber: json['tableNumber']?.toString(),
     );
@@ -105,6 +114,7 @@ class ComandaPagamentoModel {
 class ComandaSessaoModel {
   final String sessionId;
   final String braceletId;
+  final String ownerName;
   final bool isKid;
   final bool isOpen;
   final DateTime? checkinDate;
@@ -117,6 +127,7 @@ class ComandaSessaoModel {
   const ComandaSessaoModel({
     required this.sessionId,
     required this.braceletId,
+    required this.ownerName,
     required this.isKid,
     required this.isOpen,
     required this.checkinDate,
@@ -125,7 +136,7 @@ class ComandaSessaoModel {
     required this.pagamentos,
   });
 
-  double get totalConsumido => pedidos.fold<double>(0, (s, p) => s + p.total);
+  double get totalConsumido => pedidos.fold<double>(0, (s, p) => s + p.chargedAmount);
   double get totalPago => pagamentos.fold<double>(0, (s, p) => s + p.amount);
   int get quantidadeItens =>
       pedidos.fold<int>(0, (s, p) => s + p.items.fold<int>(0, (a, i) => a + i.amount));
@@ -146,6 +157,7 @@ class ComandaSessaoModel {
 
     return ComandaSessaoModel(
       sessionId: session['id']?.toString() ?? '',
+      ownerName: session['ownerName'] ?? '',
       braceletId: session['braceletId']?.toString() ?? '',
       isKid: session['sessionType']?.toString().toUpperCase() == 'KID',
       isOpen: session['status']?.toString().toUpperCase() != 'CLOSED',

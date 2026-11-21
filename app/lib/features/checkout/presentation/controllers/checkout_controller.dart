@@ -5,15 +5,18 @@ import '../../data/repositories/checkout_repository.dart';
 
 enum CheckoutView { grupo, individual }
 
-/// Estado e regras do checkout. A tela só lê daqui e chama os métodos.
-///
-/// Regra da API: o pagamento quita o saldo inteiro de uma pulseira
-/// (`POST /sessions/:braceletId/pay`), então pagar "a comanda do grupo" é
-/// pagar todas as pulseiras pendentes, e pagar "individual" é escolher quais.
 class CheckoutController extends ChangeNotifier {
   CheckoutController(this._repository);
 
   final CheckoutRepository _repository;
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
@@ -54,8 +57,8 @@ class CheckoutController extends ChangeNotifier {
   double get selectedTotal => _group == null
       ? 0
       : _group!.bracelets
-          .where((b) => _selected.contains(b.braceletId))
-          .fold(0, (sum, b) => sum + b.pending);
+          .where((b) => _selected.contains(b.sessionId))
+          .fold<int>(0, (sum, b) => sum + (b.pending * 100).round()) / 100;
 
   double get change {
     if (_method != PaymentMethod.dinheiro || _cashReceived == null) return 0;
@@ -65,7 +68,7 @@ class CheckoutController extends ChangeNotifier {
 
   bool get cashIsEnough =>
       _method != PaymentMethod.dinheiro ||
-      (_cashReceived != null && _cashReceived! >= selectedTotal);
+      (_cashReceived != null && _cashReceived!.isFinite && _cashReceived! >= selectedTotal);
 
   bool get canPay => !_isLoading && _selected.isNotEmpty && selectedTotal > 0 && cashIsEnough;
 
@@ -73,6 +76,7 @@ class CheckoutController extends ChangeNotifier {
   // Ações
   // ---------------------------------------------------------------------------
   Future<bool> loadByBracelet(String uid) async {
+    if (_isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
     _scannedUid = uid;
@@ -82,7 +86,7 @@ class CheckoutController extends ChangeNotifier {
       _group = await _repository.fetchGroupByBracelet(uid);
       _selected
         ..clear()
-        ..addAll(pendingBracelets.map((b) => b.braceletId));
+        ..addAll(pendingBracelets.map((b) => b.sessionId));
       _view = CheckoutView.grupo;
       _method = PaymentMethod.pix;
       _cashReceived = null;
@@ -95,7 +99,7 @@ class CheckoutController extends ChangeNotifier {
       return false;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -104,17 +108,17 @@ class CheckoutController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleBracelet(String braceletId) {
-    final b = _group?.bracelets.firstWhere((x) => x.braceletId == braceletId);
+  void toggleBracelet(String sessionId) {
+    final b = _group?.bracelets.firstWhere((x) => x.sessionId == sessionId);
     if (b == null || b.isSettled) return;
-    if (!_selected.remove(braceletId)) _selected.add(braceletId);
+    if (!_selected.remove(sessionId)) _selected.add(sessionId);
     notifyListeners();
   }
 
   void selectAllPending() {
     _selected
       ..clear()
-      ..addAll(pendingBracelets.map((b) => b.braceletId));
+      ..addAll(pendingBracelets.map((b) => b.sessionId));
     notifyListeners();
   }
 
@@ -125,7 +129,7 @@ class CheckoutController extends ChangeNotifier {
   }
 
   void setCashReceived(String text) {
-    _cashReceived = double.tryParse(text.replaceAll('.', '').replaceAll(',', '.'));
+    _cashReceived = double.tryParse(text.contains(',') ? text.replaceAll('.', '').replaceAll(',', '.') : text);
     notifyListeners();
   }
 
@@ -135,17 +139,19 @@ class CheckoutController extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    final paidIds = <String>[];
-    double total = 0;
+    final group = _group!;
+    final selected = group.bracelets.where((b) => _selected.contains(b.sessionId)).toList();
     try {
-      for (final id in _selected.toList()) {
-        total += await _repository.payBracelet(id);
-        paidIds.add(id);
+      final total = await _repository.pay(group.id, selected, _method);
+      for (final b in selected) {
+        b.paid += b.pending;
+        b.pending = 0;
       }
+      _exitReleased = false;
       _lastPayment = CheckoutPaymentResult(
         paidAmount: total,
         method: _method,
-        braceletIds: paidIds,
+        braceletIds: selected.map((b) => b.braceletId).toList(),
         cashReceived: _method == PaymentMethod.dinheiro ? _cashReceived : null,
         date: DateTime.now(),
       );
@@ -153,27 +159,24 @@ class CheckoutController extends ChangeNotifier {
       return true;
     } catch (e) {
       _errorMessage = e.toString().replaceAll('Exception: ', '');
-      // Mantém registrado o que já foi pago antes do erro.
-      if (paidIds.isNotEmpty) {
-        _selected.removeAll(paidIds);
-      }
       return false;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   /// Libera a saída de todas as pulseiras do grupo que estão quitadas.
   Future<bool> releaseExit() async {
     final group = _group;
-    if (group == null) return false;
+    if (group == null || _isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
       for (final b in group.bracelets.where((b) => b.isSettled && !b.exited)) {
-        await _repository.exitBracelet(b.braceletId);
+        await _repository.exitBracelet(b);
+        b.exited = true;
       }
       _exitReleased = true;
       return true;
@@ -182,7 +185,7 @@ class CheckoutController extends ChangeNotifier {
       return false;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 

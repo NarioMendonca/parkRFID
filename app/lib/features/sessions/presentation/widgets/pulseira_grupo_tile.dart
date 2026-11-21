@@ -39,7 +39,7 @@ class PulseiraGrupoTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        bracelet.braceletId,
+                        bracelet.ownerName,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
@@ -60,7 +60,7 @@ class PulseiraGrupoTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  bracelet.type.label,
+                  '${bracelet.type.label} · ${bracelet.braceletId}',
                   style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
                 ),
               ],

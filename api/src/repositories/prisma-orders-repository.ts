@@ -1,74 +1,61 @@
-import { Decimal } from "decimal.js";
 import type { Order } from "@/entities/order.js";
 import type { Session } from "@/entities/session.js";
+import { NotFoundError } from "@/errors/NotFoundError.js";
 import { prisma } from "@/lib/prisma.js";
 
 export class PrismaOrdersRepository {
-	// The order and the session total are saved together, so an order is never
-	// recorded without being charged to the session (or the other way around).
-	// When printing is on, the print job goes in the same transaction, so an
-	// order is never saved without its ticket being queued.
 	async createOrder(
 		order: Order,
 		session: Session,
 		options: { enqueuePrint?: boolean } = {},
 	) {
-		await prisma.$transaction([
-			prisma.orders.create({
+		await prisma.$transaction(async (tx) => {
+			const shared = order.createdFor === "SESSION_GROUP";
+			const group = await tx.sessionsGroup.findUnique({
+				where: { id: session.group.id, status: "OPEN" },
+				include: {
+					session: {
+						where: { status: "OPEN", ...(shared ? {} : { id: session.id }) },
+						orderBy: [{ checkinDate: "asc" }, { id: "asc" }],
+						select: { id: true, sessionType: true, total: true },
+					},
+				},
+			});
+			if (!group)
+				throw new NotFoundError(
+					"Grupo de sessões não encontrado ou já encerrado",
+				);
+			const charges = order.chargesFor(group.session);
+			const shares = charges.map(({ session, amount }) => ({
+				sessionId: session.id,
+				amount,
+			}));
+
+			await tx.orders.create({
 				data: {
 					id: order.id,
-					sessionId: order.sessionId,
-					sessionGroupId: session.group.id,
+					sessionId: session.id,
+					sessionGroupId: group.id,
 					createdAt: order.createdAt,
 					createdFor: order.createdFor,
 					tableNumber: order.tableNumber,
-					orderItem: {
-						createMany: {
-							data: order.items,
-						},
-					},
+					orderItem: { createMany: { data: order.items } },
+					...(shared ? { shares: { createMany: { data: shares } } } : {}),
 					...(options.enqueuePrint ? { printJob: { create: {} } } : {}),
 				},
-			}),
-			prisma.sessions.update({
-				where: {
-					id: session.id,
-				},
-				data: {
-					total: session.total,
-				},
-			}),
-			prisma.sessionsGroup.update({
-				where: {
-					id: session.group.id,
-				},
-				data: {
-					balance: session.group.balance
-				}
-			})
-		]);
-	}
-
-	// Sums the unit price kept on each order line, so menu price changes don't
-	// affect it, using Decimal so the sum has no floating point error
-	async getSessionBalance(sessionId: string) {
-		const orderItems = await prisma.orderItems.findMany({
-			where: {
-				order: {
-					sessionId,
-				},
-			},
-			select: {
-				amount: true,
-				unitPrice: true,
-			},
+			});
+			for (const { session: recipient, amount } of charges) {
+				await tx.sessions.update({
+					where: { id: recipient.id },
+					data: { total: recipient.total.add(amount) },
+				});
+			}
+			if (shared) {
+				await tx.sessionsGroup.update({
+					where: { id: group.id },
+					data: { balance: group.balance.add(order.balance) },
+				});
+			}
 		});
-
-		const balance = orderItems.reduce(
-			(sum, orderItem) => sum.add(orderItem.unitPrice.mul(orderItem.amount)),
-			new Decimal("0"),
-		);
-
-		return { sessionId, balance };
 	}
 }

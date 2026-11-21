@@ -13,6 +13,7 @@ export async function exitRoute(app: FastifyInstance) {
 				params: z.object({
 					braceletId: z.string(),
 				}),
+				querystring: z.object({ sessionId: z.string().min(1).optional() }),
 				response: {
 					200: z.object({
 						message: z.string(),
@@ -28,7 +29,7 @@ export async function exitRoute(app: FastifyInstance) {
 		},
 		async (request, reply) => {
 			const { braceletId } = request.params;
-			await exitUseCase.handle({ braceletId });
+			await exitUseCase.handle({ braceletId, sessionId: request.query.sessionId });
 
 			reply.status(200).send({ message: "Exit authorized" });
 			return;

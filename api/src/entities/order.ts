@@ -18,6 +18,7 @@ export type OrderLine = OrderItem & {
 export type OrderCreatedFor = "SESSION" | "SESSION_GROUP";
 
 type OrderProps = {
+	ownerName: string;
 	id: string;
 	sessionId: string;
 	createdAt: Date;
@@ -52,14 +53,13 @@ export class Order {
 		const lines = items.map((item) => {
 			const menuItem = menuItemsById.get(item.menuItemId);
 			if (!menuItem) {
-				throw new NotFoundError(`O item do menu com Id ${item.menuItemId} é inválido`);
+				throw new NotFoundError(
+					`O item do menu com Id ${item.menuItemId} é inválido`,
+				);
 			}
 
 			if (!menuItem.isAvaliable) {
-				throw new DomainError(
-					`'${menuItem.name}' não está disponível`,
-					409,
-				);
+				throw new DomainError(`'${menuItem.name}' não está disponível`, 409);
 			}
 
 			return { ...item, unitPrice: menuItem.price };
@@ -73,12 +73,43 @@ export class Order {
 		return new Order({
 			id: randomUUID(),
 			sessionId: session.id,
+			ownerName: session.ownerName,
 			createdAt: new Date(),
 			items: lines,
-			balance: orderTotalBalance,
+			balance: orderTotalBalance.toDecimalPlaces(2),
 			createdFor,
 			tableNumber: tableNumber ?? null,
 		});
+	}
+
+	chargesFor(openSessions: Pick<Session, "id" | "total" | "sessionType">[]) {
+		const author = openSessions.find((s) => s.id === this.sessionId);
+		if (!author)
+			throw new NotFoundError(
+				"Nenhuma sessão ativa foi encontrada nessa pulseira",
+			);
+		if (this.createdFor === "SESSION")
+			return [{ session: author, amount: this.balance }];
+
+		const adults = openSessions.filter((s) => s.sessionType === "NORMAL");
+		if (adults.length === 0) {
+			throw new DomainError(
+				"O grupo não tem sessões adultas ativas para dividir o pedido",
+				409,
+			);
+		}
+		// Sessions arrive in check-in order. Give each remaining cent to one adult.
+		const cents = this.balance.mul(100);
+		const base = cents.divToInt(adults.length);
+		const remaining = cents.mod(adults.length).toNumber();
+		return adults.map((session, index) => ({
+			session,
+			amount: base.add(index < remaining ? 1 : 0).div(100),
+		}));
+	}
+
+	get ownerName() {
+		return this.props.ownerName;
 	}
 
 	get id() {
@@ -102,7 +133,7 @@ export class Order {
 	}
 
 	get createdFor() {
-		return this.props.createdFor
+		return this.props.createdFor;
 	}
 
 	get tableNumber() {

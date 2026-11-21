@@ -2,11 +2,17 @@ import { Bracelet } from "@/entities/bracelet.js";
 import { prisma } from "@/lib/prisma.js";
 import { PrismaSessionsRepository, toSessionEntity } from "./prisma-sessions-repository.js";
 
-const sessionRepository = new PrismaSessionsRepository()
+import type { Prisma } from "../../generated/prisma/client.js";
 
 export class PrismaBraceletsRepository {
+	private sessionRepository: PrismaSessionsRepository;
+
+	constructor(private db: Prisma.TransactionClient = prisma) {
+		this.sessionRepository = new PrismaSessionsRepository(db);
+	}
+
 	async findByUidRfid(uid_rfid: string) {
-		const braceletData = await prisma.bracelets.findFirst({
+		const braceletData = await this.db.bracelets.findFirst({
 			where: {
 				uid_rfid,
 			},
@@ -22,12 +28,12 @@ export class PrismaBraceletsRepository {
 			activeSession: null,
 		});
 
-		const session = await sessionRepository.findActiveSessionByBraceletId(uid_rfid)
+		const session = await this.sessionRepository.findActiveSessionByBraceletId(uid_rfid)
 		if (!session) {
 			return bracelet
 		}
 		
-		const sessionGroup = await sessionRepository.findActiveSessionGroupById(session.sessionGroupId)
+		const sessionGroup = await this.sessionRepository.findActiveSessionGroupById(session.sessionGroupId)
 		if (!sessionGroup) {
 			return bracelet
 		}
@@ -42,7 +48,7 @@ export class PrismaBraceletsRepository {
 	}
 
 	async register(bracelet: Bracelet) {
-		await prisma.bracelets.create({
+		await this.db.bracelets.create({
 			data: {
 				id: bracelet.id,
 				uid_rfid: bracelet.uidRfid,
@@ -52,7 +58,7 @@ export class PrismaBraceletsRepository {
 	}
 
 	async remove(uid_rfid: string) {
-		await prisma.bracelets.delete({
+		await this.db.bracelets.delete({
 			where: {
 				uid_rfid,
 			},

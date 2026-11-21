@@ -1,4 +1,3 @@
-import { InvalidResourceError } from "@/errors/InvalidResourceError.js";
 import { NotFoundError } from "@/errors/NotFoundError.js";
 import { getPrinterConfig } from "@/lib/printer.js";
 import { SessionType } from "@/model/dtos/order-dto.js";

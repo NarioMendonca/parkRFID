@@ -31,7 +31,7 @@ class ComandaResumoCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SectionLabel('Pulseira / tag'),
+                    Text(c.ownerName, style: const TextStyle(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
                     Text(
                       c.braceletId,

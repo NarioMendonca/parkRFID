@@ -5,24 +5,11 @@ import { sessionToResponse } from "@/model/mappers/session-to-response.js";
 import { getSessionHistory } from "@/usecases/sessions/readModel/get-session-history.js";
 import { SessionSchema } from "../schemas/session.schema.js";
 
+import { OrderDetailsSchema } from "../schemas/orders/order-details.schema.js";
+
 const SessionEventSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("CHECKIN"), date: z.date() }),
-	z.object({
-		type: z.literal("ORDER"),
-		date: z.date(),
-		orderId: z.string(),
-		tableNumber: z.string().nullable(),
-		total: z.string(),
-		items: z.array(
-			z.object({
-				menuItemId: z.string(),
-				name: z.string(),
-				amount: z.number(),
-				unitPrice: z.string(),
-				subtotal: z.string(),
-			}),
-		),
-	}),
+	OrderDetailsSchema.extend({ type: z.literal("ORDER"), chargedAmount: z.string() }),
 	z.object({
 		type: z.literal("PAYMENT"),
 		date: z.date(),

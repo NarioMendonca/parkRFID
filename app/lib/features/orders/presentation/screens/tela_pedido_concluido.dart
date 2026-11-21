@@ -148,6 +148,8 @@ class _ResumoPedido extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (p.ownerName.isNotEmpty)
+            InfoRow(icon: Icons.person_outline, label: 'Pedido por', value: p.ownerName),
           InfoRow(icon: Icons.nfc_rounded, label: 'Pulseira', value: p.braceletId),
           if (p.mesa != null && p.mesa!.isNotEmpty) ...[
             const Padding(

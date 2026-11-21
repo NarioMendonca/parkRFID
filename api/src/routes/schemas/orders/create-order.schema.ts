@@ -17,6 +17,7 @@ export const CreateOrderSchema = {
 	}),
 	response: {
 		200: z.object({
+			ownerName: z.string(),
 			message: z.string(),
 		}),
 		404: z.object({

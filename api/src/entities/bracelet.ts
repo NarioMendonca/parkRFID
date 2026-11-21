@@ -72,22 +72,13 @@ export class Bracelet {
 			);
 		}
 
-		const order = Order.place({
+		return Order.place({
 			session: this.props.activeSession,
 			items,
 			menuItems,
 			createdFor,
 			tableNumber,
 		});
-
-		if (createdFor === "SESSION") {
-			this.props.activeSession.addValueToBalance(order.balance);
-		} else {
-			this.props.activeSession.group.addValueToBalance(order.balance);
-		}
-
-
-		return order;
 	}
 
 	// Paying keeps the session open, so the bracelet can still order and pay

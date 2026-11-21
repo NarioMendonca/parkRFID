@@ -467,7 +467,7 @@ class _TelaCheckinDesktopState extends State<TelaCheckinDesktop> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          '#${index + 1} · ${isKid ? 'Infantil' : 'Adulto'}',
+                                          '${b['ownerName']} · ${isKid ? 'Infantil' : 'Adulto'}',
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 16,
