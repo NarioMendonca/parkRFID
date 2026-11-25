@@ -3,7 +3,11 @@ import 'package:flutter/foundation.dart';
 import '../../data/models/checkout_models.dart';
 import '../../data/repositories/checkout_repository.dart';
 
-enum CheckoutView { grupo, individual }
+/// Abas da comanda:
+/// - [pulseira]: checkout da pulseira que foi lida (aba inicial);
+/// - [grupo]: só os pedidos da comanda compartilhada e a divisão por pessoa;
+/// - [individual]: todas as pulseiras do grupo, uma por accordion.
+enum CheckoutView { pulseira, grupo, individual }
 
 class CheckoutController extends ChangeNotifier {
   CheckoutController(this._repository);
@@ -30,8 +34,11 @@ class CheckoutController extends ChangeNotifier {
   String? _scannedUid;
   String? get scannedUid => _scannedUid;
 
-  CheckoutView _view = CheckoutView.grupo;
+  CheckoutView _view = CheckoutView.pulseira;
   CheckoutView get view => _view;
+
+  /// Pulseira que foi lida para abrir o checkout.
+  CheckoutBracelet? get scannedBracelet => _group?.braceletByUid(_scannedUid);
 
   final Set<String> _selected = {};
   Set<String> get selected => _selected;
@@ -60,6 +67,26 @@ class CheckoutController extends ChangeNotifier {
           .where((b) => _selected.contains(b.sessionId))
           .fold<int>(0, (sum, b) => sum + (b.pending * 100).round()) / 100;
 
+  /// Só a pulseira lida está marcada para pagamento.
+  bool get onlyScannedSelected {
+    final scanned = scannedBracelet;
+    return scanned != null && _selected.length == 1 && _selected.contains(scanned.sessionId);
+  }
+
+  /// Todas as pulseiras pendentes do grupo estão marcadas para pagamento.
+  bool get allPendingSelected {
+    final pending = pendingBracelets;
+    return pending.isNotEmpty &&
+        _selected.length == pending.length &&
+        pending.every((b) => _selected.contains(b.sessionId));
+  }
+
+  /// Pulseiras pendentes do grupo, tirando a que foi lida.
+  List<CheckoutBracelet> get otherPendingBracelets {
+    final scannedId = scannedBracelet?.sessionId;
+    return pendingBracelets.where((b) => b.sessionId != scannedId).toList();
+  }
+
   double get change {
     if (_method != PaymentMethod.dinheiro || _cashReceived == null) return 0;
     final c = _cashReceived! - selectedTotal;
@@ -84,10 +111,17 @@ class CheckoutController extends ChangeNotifier {
 
     try {
       _group = await _repository.fetchGroupByBracelet(uid);
-      _selected
-        ..clear()
-        ..addAll(pendingBracelets.map((b) => b.sessionId));
-      _view = CheckoutView.grupo;
+      final scanned = scannedBracelet;
+      _selected.clear();
+      if (scanned == null) {
+        // Não deveria acontecer, mas sem a pulseira lida o checkout abre pelo grupo.
+        _selected.addAll(pendingBracelets.map((b) => b.sessionId));
+        _view = CheckoutView.grupo;
+      } else {
+        // Abre no checkout da pulseira lida, já pronta para pagar só ela.
+        if (!scanned.isSettled) _selected.add(scanned.sessionId);
+        _view = CheckoutView.pulseira;
+      }
       _method = PaymentMethod.pix;
       _cashReceived = null;
       _lastPayment = null;
@@ -119,6 +153,16 @@ class CheckoutController extends ChangeNotifier {
     _selected
       ..clear()
       ..addAll(pendingBracelets.map((b) => b.sessionId));
+    notifyListeners();
+  }
+
+  /// Marca para pagamento só a pulseira lida.
+  void selectOnlyScanned() {
+    final scanned = scannedBracelet;
+    if (scanned == null || scanned.isSettled) return;
+    _selected
+      ..clear()
+      ..add(scanned.sessionId);
     notifyListeners();
   }
 
@@ -194,6 +238,8 @@ class CheckoutController extends ChangeNotifier {
     _lastPayment = null;
     _errorMessage = null;
     _cashReceived = null;
+    // A pulseira lida já foi quitada: o que falta está nas outras pulseiras.
+    if (scannedBracelet?.isSettled ?? false) _view = CheckoutView.individual;
     selectAllPending();
   }
 
@@ -211,7 +257,7 @@ class CheckoutController extends ChangeNotifier {
     _exitReleased = false;
     _cashReceived = null;
     _method = PaymentMethod.pix;
-    _view = CheckoutView.grupo;
+    _view = CheckoutView.pulseira;
     notifyListeners();
   }
 }

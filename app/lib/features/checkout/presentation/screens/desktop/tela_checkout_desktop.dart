@@ -15,7 +15,8 @@ import '../../controllers/checkout_controller.dart';
 ///
 /// Fluxo:
 /// 1. Ler a pulseira (leitor USB ou digitação manual).
-/// 2. Ver a comanda do grupo ou de cada pulseira e escolher quais pagar.
+/// 2. Abre no checkout da pulseira lida (já pronta para pagar só ela); dá para
+///    ver a comanda compartilhada ou cada pulseira e escolher quais pagar.
 /// 3. Escolher a forma de pagamento e confirmar.
 /// 4. Recibo + liberar a saída das pulseiras quitadas.
 class TelaCheckoutDesktop extends StatelessWidget {
@@ -163,7 +164,7 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                 Text('Aproxime a pulseira', style: AppTheme.display(size: 30, color: AppTheme.textDark)),
                 const SizedBox(height: 6),
                 const Text(
-                  'Qualquer pulseira do grupo abre a comanda completa.',
+                  'Abre o checkout da pulseira lida, com a comanda do grupo ao lado.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 15.5, color: AppTheme.textMuted),
                 ),
@@ -221,6 +222,8 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
 
   Widget _buildStepComanda(CheckoutController c) {
     final group = c.group!;
+    final scanned = c.scannedBracelet;
+    final view = c.view == CheckoutView.pulseira && scanned == null ? CheckoutView.grupo : c.view;
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 4, 32, 28),
       child: Row(
@@ -236,7 +239,8 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                   _GroupSummary(group: group),
                   const SizedBox(height: 22),
                   _ViewToggle(
-                    value: c.view,
+                    value: view,
+                    scannedName: scanned?.ownerName,
                     onChanged: (v) {
                       HapticFeedback.selectionClick();
                       c.setView(v);
@@ -244,21 +248,33 @@ class _TelaCheckoutDesktopContentState extends State<_TelaCheckoutDesktopContent
                   ),
                   const SizedBox(height: 18),
                   Expanded(
-                    child: c.view == CheckoutView.grupo
-                        ? _GroupItemsTable(group: group)
-                        : ListView(
-                            children: [
-                              for (final b in group.bracelets)
-                                _BraceletComanda(
-                                  bracelet: b,
-                                  selected: c.selected.contains(b.sessionId),
-                                  onToggle: () {
-                                    HapticFeedback.selectionClick();
-                                    c.toggleBracelet(b.sessionId);
-                                  },
-                                ),
-                            ],
-                          ),
+                    child: switch (view) {
+                      CheckoutView.pulseira => _ScannedBraceletView(
+                          bracelet: scanned!,
+                          groupHasSharedOrders: group.sharedOrders.isNotEmpty,
+                          others: c.otherPendingBracelets,
+                          onSeeOthers: () {
+                            HapticFeedback.selectionClick();
+                            c.setView(CheckoutView.individual);
+                          },
+                        ),
+                      CheckoutView.grupo => _SharedComanda(group: group),
+                      CheckoutView.individual => ListView(
+                          children: [
+                            for (final b in group.bracelets)
+                              _BraceletComanda(
+                                bracelet: b,
+                                scanned: b.sessionId == scanned?.sessionId,
+                                groupHasSharedOrders: group.sharedOrders.isNotEmpty,
+                                selected: c.selected.contains(b.sessionId),
+                                onToggle: () {
+                                  HapticFeedback.selectionClick();
+                                  c.toggleBracelet(b.sessionId);
+                                },
+                              ),
+                          ],
+                        ),
+                    },
                   ),
                 ],
               ),
@@ -470,16 +486,20 @@ class _MiniStat extends StatelessWidget {
 }
 
 class _ViewToggle extends StatelessWidget {
-  const _ViewToggle({required this.value, required this.onChanged});
+  const _ViewToggle({required this.value, required this.onChanged, this.scannedName});
 
   final CheckoutView value;
   final ValueChanged<CheckoutView> onChanged;
+
+  /// Dono da pulseira lida; quando nulo a aba "Pulseira de ..." não aparece.
+  final String? scannedName;
 
   @override
   Widget build(BuildContext context) {
     Widget option(CheckoutView v, String label, IconData icon) {
       final selected = value == v;
       return Expanded(
+        flex: label.length.clamp(10, 24) + 4,
         child: Material(
           color: selected ? AppTheme.primary : Colors.transparent,
           shape: const StadiumBorder(),
@@ -487,18 +507,22 @@ class _ViewToggle extends StatelessWidget {
           child: InkWell(
             onTap: () => onChanged(v),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(icon, size: 20, color: selected ? Colors.white : AppTheme.textMuted),
                   const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: selected ? Colors.white : AppTheme.textMuted,
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? Colors.white : AppTheme.textMuted,
+                      ),
                     ),
                   ),
                 ],
@@ -514,6 +538,8 @@ class _ViewToggle extends StatelessWidget {
       decoration: BoxDecoration(color: AppTheme.inputBg, borderRadius: BorderRadius.circular(40)),
       child: Row(
         children: [
+          if (scannedName != null)
+            option(CheckoutView.pulseira, 'Pulseira de $scannedName', Icons.person_rounded),
           option(CheckoutView.grupo, 'Comanda compartilhada', Icons.groups_rounded),
           option(CheckoutView.individual, 'Por pulseira', Icons.watch_rounded),
         ],
@@ -522,23 +548,533 @@ class _ViewToggle extends StatelessWidget {
   }
 }
 
-class _GroupItemsTable extends StatelessWidget {
-  const _GroupItemsTable({required this.group});
+/// Aba "Pulseira de ...": o checkout só da pulseira que foi lida.
+class _ScannedBraceletView extends StatelessWidget {
+  const _ScannedBraceletView({
+    required this.bracelet,
+    required this.groupHasSharedOrders,
+    required this.others,
+    required this.onSeeOthers,
+  });
+
+  final CheckoutBracelet bracelet;
+  final bool groupHasSharedOrders;
+  final List<CheckoutBracelet> others;
+  final VoidCallback onSeeOthers;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = bracelet;
+    final othersPending = others.fold<int>(0, (sum, o) => sum + (o.pending * 100).round()) / 100;
+    final one = others.length == 1;
+
+    return ListView(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: AppTheme.inputBg, borderRadius: BorderRadius.circular(18)),
+          child: Row(
+            children: [
+              IconBadge(icon: b.isKid ? Icons.child_care_rounded : Icons.person_rounded, size: 50),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _BraceletTitle(bracelet: b, fontSize: 19),
+                    const SizedBox(height: 3),
+                    Text(
+                      _braceletSubtitle(b),
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: AppTheme.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  const Text(
+                    'A pagar',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
+                  ),
+                  Text(
+                    _brl(b.pending),
+                    style: AppTheme.display(size: 26, color: b.isSettled ? AppTheme.textSubtle : AppTheme.textDark),
+                  ),
+                  if (b.paid > 0)
+                    Text(
+                      'pago ${_brl(b.paid)}',
+                      style: const TextStyle(fontSize: 12, color: AppTheme.success, fontWeight: FontWeight.w700),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        _BraceletBreakdown(bracelet: b, groupHasSharedOrders: groupHasSharedOrders),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          HintBanner(
+            icon: Icons.groups_rounded,
+            text: '${one ? 'Outra pulseira' : 'Outras ${others.length} pulseiras'} do grupo '
+                '${one ? 'tem' : 'têm'} ${_brl(othersPending)} pendentes. '
+                'Para pagar tudo junto, escolha "Grupo todo" no pagamento.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onSeeOthers,
+              icon: const Icon(Icons.watch_rounded),
+              label: const Text('Ver todas as pulseiras'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+String _braceletSubtitle(CheckoutBracelet b) =>
+    '${b.isKid ? 'Infantil' : 'Adulto'} · ${b.braceletId} · entrada ${_hora(b.checkinDate)}';
+
+/// Nome da pulseira com as tags de líder, pulseira lida e situação.
+class _BraceletTitle extends StatelessWidget {
+  const _BraceletTitle({required this.bracelet, this.fontSize = 16, this.scanned = false});
+
+  final CheckoutBracelet bracelet;
+  final double fontSize;
+  final bool scanned;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = bracelet;
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            b.ownerName,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: fontSize),
+          ),
+        ),
+        if (b.isLeader) ...[
+          const SizedBox(width: 8),
+          const StatusPill(label: 'Líder', tone: AppTone.accent),
+        ],
+        if (scanned) ...[
+          const SizedBox(width: 8),
+          const StatusPill(label: 'Lida agora', icon: Icons.nfc_rounded, tone: AppTone.info),
+        ],
+        const SizedBox(width: 8),
+        StatusPill(
+          label: b.exited ? 'Encerrada' : (b.isSettled ? 'Quitada' : 'Pendente'),
+          tone: b.isSettled ? AppTone.success : AppTone.warning,
+        ),
+      ],
+    );
+  }
+}
+
+/// Detalhe de uma pulseira separando o que é dela e o que é parcela do grupo.
+class _BraceletBreakdown extends StatelessWidget {
+  const _BraceletBreakdown({required this.bracelet, required this.groupHasSharedOrders});
+
+  final CheckoutBracelet bracelet;
+  final bool groupHasSharedOrders;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = bracelet;
+    final splits = b.sharedOrders.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _BreakdownSection(
+          icon: Icons.person_rounded,
+          tone: AppTone.primary,
+          title: 'Pedidos de ${b.ownerName}',
+          caption: 'Consumo só desta pulseira, cobrado inteiro',
+          amount: b.ownTotal,
+          children: [
+            if (b.ownOrders.isEmpty)
+              const _EmptyLine('Nenhum pedido próprio.')
+            else
+              for (final o in b.ownOrders)
+                _OrderBlock(
+                  order: o,
+                  header: 'Pedido às ${_hora(o.date)}${o.tableNumber != null ? ' · mesa ${o.tableNumber}' : ''}',
+                  trailing: Text(
+                    _brl(o.total),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppTheme.textMuted),
+                  ),
+                ),
+          ],
+        ),
+        if (splits || groupHasSharedOrders) ...[
+          const SizedBox(height: 12),
+          _BreakdownSection(
+            icon: Icons.groups_rounded,
+            tone: AppTone.accent,
+            title: 'Parcela da comanda compartilhada',
+            caption: splits
+                ? 'Pedidos do grupo, divididos igualmente entre os adultos'
+                : (b.isKid
+                    ? 'Pulseira infantil não entra na divisão'
+                    : 'Não participa da divisão dos pedidos do grupo'),
+            amount: b.sharedPortion,
+            children: [
+              for (final o in b.sharedOrders)
+                _OrderBlock(
+                  order: o,
+                  mutedItems: true,
+                  header: 'Pedido de ${o.ownerName} às ${_hora(o.date)}'
+                      '${o.tableNumber != null ? ' · mesa ${o.tableNumber}' : ''}',
+                  trailing: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${_brl(o.total)} ÷ ${o.splitCount} = ',
+                          style: const TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.w700),
+                        ),
+                        TextSpan(
+                          text: _brl(o.chargedTo(b.sessionId)),
+                          style: const TextStyle(color: AppTheme.accentInk, fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(color: AppTheme.inputBg, borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            children: [
+              _TotalLine(label: 'Pedidos próprios', value: _brl(b.ownTotal)),
+              if (splits) _TotalLine(label: 'Parcela da comanda compartilhada', value: _brl(b.sharedPortion)),
+              if (b.paid > 0)
+                _TotalLine(label: 'Já pago', value: '− ${_brl(b.paid)}', color: AppTheme.success),
+              const Divider(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Total a pagar de ${b.ownerName}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    ),
+                  ),
+                  Text(_brl(b.pending), style: AppTheme.display(size: 20, color: AppTheme.textDark)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BreakdownSection extends StatelessWidget {
+  const _BreakdownSection({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.caption,
+    required this.amount,
+    required this.children,
+  });
+
+  final IconData icon;
+  final AppTone tone;
+  final String title;
+  final String caption;
+  final double amount;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tone.edge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconBadge(icon: icon, tone: tone, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(caption, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(_brl(amount), style: AppTheme.display(size: 18, color: tone.ink)),
+            ],
+          ),
+          if (children.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            ...children,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OrderBlock extends StatelessWidget {
+  const _OrderBlock({required this.order, required this.header, required this.trailing, this.mutedItems = false});
+
+  final CheckoutOrder order;
+  final String header;
+  final Widget trailing;
+
+  /// Itens do grupo aparecem esmaecidos: o valor cheio não é o que a pulseira paga.
+  final bool mutedItems;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = mutedItems ? AppTheme.textMuted : AppTheme.textDark;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  header,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.textSubtle),
+                ),
+              ),
+              trailing,
+            ],
+          ),
+          for (final it in order.items)
+            Padding(
+              padding: const EdgeInsets.only(top: 5, left: 2),
+              child: Row(
+                children: [
+                  Text(
+                    '${it.amount}x',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: mutedItems ? AppTheme.textSubtle : AppTheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(it.name, style: TextStyle(color: color))),
+                  Text(_brl(it.subtotal), style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyLine extends StatelessWidget {
+  const _EmptyLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, left: 2),
+      child: Text(text, style: const TextStyle(fontSize: 13.5, color: AppTheme.textSubtle)),
+    );
+  }
+}
+
+class _TotalLine extends StatelessWidget {
+  const _TotalLine({required this.label, required this.value, this.color = AppTheme.textDark});
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.w600))),
+          Text(value, style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Aba "Comanda compartilhada": só os pedidos feitos para o grupo e quanto
+/// cada pessoa paga deles.
+class _SharedComanda extends StatelessWidget {
+  const _SharedComanda({required this.group});
 
   final CheckoutGroup group;
 
   @override
   Widget build(BuildContext context) {
-    final items = group.groupedItems;
-    if (items.isEmpty) {
+    if (group.sharedOrders.isEmpty) {
       return const Center(
-        child: StatePanel(icon: Icons.receipt_long_rounded, tone: AppTone.neutral, title: 'Nenhum consumo registrado'),
+        child: StatePanel(
+          icon: Icons.groups_rounded,
+          tone: AppTone.neutral,
+          title: 'Nenhum pedido para o grupo',
+          message: 'Os pedidos feitos para a comanda compartilhada aparecem aqui.',
+        ),
       );
     }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final items = _SharedItemsTable(group: group);
+        final split = _SharedSplit(group: group);
+        if (constraints.maxWidth < 720) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: items),
+              const SizedBox(height: 16),
+              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 260), child: split),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: items),
+            const SizedBox(width: 20),
+            SizedBox(width: 300, child: Align(alignment: Alignment.topCenter, child: split)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SharedSplit extends StatelessWidget {
+  const _SharedSplit({required this.group});
+
+  final CheckoutGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final people = group.splitBracelets;
+    final counts = group.sharedOrders.map((o) => o.splitCount).toSet();
+    final hasKids = group.bracelets.any((b) => b.isKid);
+    final caption = counts.length == 1
+        ? '${_brl(group.sharedTotal)} dividido igualmente entre ${counts.first} '
+            '${counts.first == 1 ? 'adulto' : 'adultos'}.'
+        : 'Cada pedido é dividido entre os adultos que estavam no grupo na hora do pedido.';
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: AppTheme.accentSoft, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Quanto sai para cada um', style: AppTheme.display(size: 18, color: AppTheme.textDark)),
+          const SizedBox(height: 4),
+          Text(caption, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted, height: 1.35)),
+          const SizedBox(height: 8),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: people.length,
+              separatorBuilder: (_, _) => Divider(height: 1, color: AppTheme.accent.withValues(alpha: 0.25)),
+              itemBuilder: (context, i) {
+                final b = people[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          b.ownerName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                        ),
+                      ),
+                      if (b.isSettled) ...[
+                        const StatusPill(label: 'Quitada', tone: AppTone.success),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(_brl(b.sharedPortion), style: AppTheme.display(size: 17, color: AppTheme.textDark)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          if (hasKids)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Pulseiras infantis não entram na divisão.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              ),
+            ),
+          Divider(height: 14, color: AppTheme.accent.withValues(alpha: 0.4)),
+          Row(
+            children: [
+              const Expanded(child: Text('Total do grupo', style: TextStyle(fontWeight: FontWeight.w800))),
+              Text(_brl(group.sharedTotal), style: AppTheme.display(size: 19, color: AppTheme.accentInk)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SharedItemsTable extends StatelessWidget {
+  const _SharedItemsTable({required this.group});
+
+  final CheckoutGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = group.sharedItems;
+    final orders = group.sharedOrders.length;
     const head = TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppTheme.textSubtle, letterSpacing: 0.6);
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Row(
+            children: [
+              const Icon(Icons.groups_rounded, size: 18, color: AppTheme.accentInk),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Itens pedidos para o grupo · $orders ${orders == 1 ? 'pedido' : 'pedidos'}',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
+                ),
+              ),
+            ],
+          ),
+        ),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
@@ -587,12 +1123,10 @@ class _GroupItemsTable extends StatelessWidget {
           decoration: BoxDecoration(color: AppTheme.inputBg, borderRadius: BorderRadius.circular(16)),
           child: Row(
             children: [
-              const Expanded(child: Text('Total consumido pelo grupo', style: TextStyle(fontWeight: FontWeight.w800))),
-              if (group.totalPaid > 0) ...[
-                Text('Já pago ${_brl(group.totalPaid)}', style: const TextStyle(color: AppTheme.success, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 18),
-              ],
-              Text(_brl(group.totalConsumed), style: AppTheme.display(size: 20, color: AppTheme.textDark)),
+              const Expanded(
+                child: Text('Total da comanda compartilhada', style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+              Text(_brl(group.sharedTotal), style: AppTheme.display(size: 20, color: AppTheme.textDark)),
             ],
           ),
         ),
@@ -602,9 +1136,17 @@ class _GroupItemsTable extends StatelessWidget {
 }
 
 class _BraceletComanda extends StatelessWidget {
-  const _BraceletComanda({required this.bracelet, required this.selected, required this.onToggle});
+  const _BraceletComanda({
+    required this.bracelet,
+    required this.scanned,
+    required this.groupHasSharedOrders,
+    required this.selected,
+    required this.onToggle,
+  });
 
   final CheckoutBracelet bracelet;
+  final bool scanned;
+  final bool groupHasSharedOrders;
   final bool selected;
   final VoidCallback onToggle;
 
@@ -625,22 +1167,9 @@ class _BraceletComanda extends StatelessWidget {
             value: b.isSettled ? true : selected,
             onChanged: b.isSettled ? null : (_) => onToggle(),
           ),
-          title: Row(
-            children: [
-              Flexible(child: Text(b.ownerName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-              if (b.isLeader) ...[
-                const SizedBox(width: 8),
-                const StatusPill(label: 'Líder', tone: AppTone.accent),
-              ],
-              const SizedBox(width: 8),
-              StatusPill(
-                label: b.exited ? 'Encerrada' : (b.isSettled ? 'Quitada' : 'Pendente'),
-                tone: b.isSettled ? AppTone.success : AppTone.warning,
-              ),
-            ],
-          ),
+          title: _BraceletTitle(bracelet: b, scanned: scanned),
           subtitle: Text(
-            '${b.isKid ? 'Infantil' : 'Adulto'} · ${b.braceletId} · entrada ${_hora(b.checkinDate)}',
+            _braceletSubtitle(b),
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: AppTheme.textMuted),
           ),
           trailing: Column(
@@ -653,34 +1182,7 @@ class _BraceletComanda extends StatelessWidget {
             ],
           ),
           children: [
-            for (final o in b.orders) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(
-                      'Pedido de ${o.ownerName} às ${_hora(o.date)}${o.tableNumber != null ? ' · mesa ${o.tableNumber}' : ''}',
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.textSubtle),
-                    )),
-                    Text(_brl(o.total), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppTheme.textMuted)),
-                  ],
-                ),
-              ),
-              if (o.shared)
-                Align(alignment: Alignment.centerLeft, child: Text('Parcela de ${b.ownerName} · ${_brl(o.chargedTo(b.sessionId))}')),
-              for (final it in o.items)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    children: [
-                      Text('${it.amount}x', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.primary)),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(it.name)),
-                      Text(_brl(it.subtotal), style: const TextStyle(fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-            ],
+            _BraceletBreakdown(bracelet: b, groupHasSharedOrders: groupHasSharedOrders),
           ],
         ),
       ),
@@ -699,6 +1201,8 @@ class _PaymentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final group = c.group!;
+    final scanned = c.scannedBracelet;
+    final showScope = scanned != null && group.bracelets.length > 1;
 
     return AppCard(
       padding: const EdgeInsets.all(24),
@@ -707,23 +1211,61 @@ class _PaymentPanel extends StatelessWidget {
         children: [
           Text('Pagamento', style: AppTheme.display(size: 22, color: AppTheme.textDark)),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              const Expanded(child: SectionLabel('Pulseiras a pagar')),
-              if (c.pendingBracelets.length > 1)
-                TextButton(
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    c.selectAllPending();
-                  },
-                  child: const Text('Selecionar todas'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
           Expanded(
             child: ListView(
               children: [
+                if (showScope) ...[
+                  const SectionLabel('O que pagar'),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ScopeButton(
+                          icon: Icons.person_rounded,
+                          title: 'Só ${scanned.ownerName.trim().split(' ').first}',
+                          value: scanned.isSettled ? 'Quitada' : _brl(scanned.pending),
+                          selected: c.onlyScannedSelected,
+                          onTap: scanned.isSettled
+                              ? null
+                              : () {
+                                  HapticFeedback.selectionClick();
+                                  c.selectOnlyScanned();
+                                },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ScopeButton(
+                          icon: Icons.groups_rounded,
+                          title: 'Grupo todo',
+                          value: c.pendingBracelets.isEmpty ? 'Quitado' : _brl(group.totalPending),
+                          selected: c.allPendingSelected,
+                          onTap: c.pendingBracelets.isEmpty
+                              ? null
+                              : () {
+                                  HapticFeedback.selectionClick();
+                                  c.selectAllPending();
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                Row(
+                  children: [
+                    const Expanded(child: SectionLabel('Pulseiras a pagar')),
+                    if (!showScope && c.pendingBracelets.length > 1)
+                      TextButton(
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          c.selectAllPending();
+                        },
+                        child: const Text('Selecionar todas'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
                 for (final b in group.bracelets)
                   CheckboxListTile(
                     dense: true,
@@ -737,9 +1279,23 @@ class _PaymentPanel extends StatelessWidget {
                             HapticFeedback.selectionClick();
                             c.toggleBracelet(b.sessionId);
                           },
-                    title: Text(
-                      b.ownerName,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            b.ownerName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (b.sessionId == scanned?.sessionId) ...[
+                          const SizedBox(width: 6),
+                          const Tooltip(
+                            message: 'Pulseira lida agora',
+                            child: Icon(Icons.nfc_rounded, size: 16, color: AppTheme.primary),
+                          ),
+                        ],
+                      ],
                     ),
                     subtitle: Text('${b.braceletId} · ${b.isKid ? 'Infantil' : 'Adulto'}${b.isLeader ? ' · líder' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
                     secondary: b.isSettled
@@ -824,6 +1380,67 @@ class _PaymentPanel extends StatelessWidget {
             onPressed: c.canPay ? onPay : null,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Atalho do painel de pagamento: pagar só a pulseira lida ou o grupo todo.
+class _ScopeButton extends StatelessWidget {
+  const _ScopeButton({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final fg = selected ? Colors.white : (enabled ? AppTheme.textDark : AppTheme.textSubtle);
+    return Material(
+      color: selected ? AppTheme.primary : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: selected ? AppTheme.primary : AppTheme.border, width: 1.5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 22,
+                color: selected ? AppTheme.accent : (enabled ? AppTheme.primary : AppTheme.textSubtle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: fg),
+                    ),
+                    Text(value, style: AppTheme.display(size: 16, color: fg)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
